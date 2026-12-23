@@ -1,0 +1,163 @@
+{% set rpo_limit = backup_rpo_seconds | int + 300 %}
+{% set ds = '{"type": "prometheus", "uid": "prometheus"}' %}
+{
+  "uid": "sauvegardes-rpo-rto",
+  "title": "Sauvegardes de la base (RPO et RTO)",
+  "description": "Le RPO est-il tenu ? Combien de temps prend une restauration ?",
+  "tags": ["sauvegardes", "rpo", "rto"],
+  "timezone": "browser",
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "schemaVersion": 39,
+  "editable": true,
+  "panels": [
+    {
+      "id": 1, "type": "row", "title": "RPO : perte de données maximale ({{ (backup_rpo_seconds | int / 60) | int }} min visées)",
+      "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }, "panels": []
+    },
+    {
+      "id": 2, "type": "stat", "title": "Âge de la dernière sauvegarde",
+      "description": "Depuis combien de temps la dernière sauvegarde a réussi. Rouge au-delà du RPO + 5 min.",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 1 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "time() - max(backup_last_success_timestamp_seconds)" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s", "decimals": 0, "noValue": "aucune sauvegarde",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null }, { "color": "red", "value": {{ rpo_limit }} } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 3, "type": "stat", "title": "Sauvegardes gardées sur la VM mysql",
+      "description": "Nombre de fichiers après rotation (jusqu'à {{ backup_keep_hourly }} + {{ backup_keep_daily }}).",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 1 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_files)" } ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "decimals": 0, "color": { "mode": "fixed", "fixedColor": "blue" } },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 4, "type": "stat", "title": "Taille de la dernière sauvegarde",
+      "description": "Une taille qui tombe presque à 0 = problème.",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 1 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_last_size_bytes)" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes", "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "red", "value": null }, { "color": "green", "value": 100 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 5, "type": "stat", "title": "RPO visé",
+      "description": "Variable backup_rpo_seconds de group_vars/all.yml.",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 1 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_rpo_seconds)" } ],
+      "fieldConfig": {
+        "defaults": { "unit": "s", "decimals": 0, "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Âge de la dernière sauvegarde dans le temps",
+      "description": "Dents de scie : monte pendant 1 h puis retombe à 0 à chaque sauvegarde. La ligne rouge est la limite (RPO + 5 min).",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 7 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "time() - max(backup_last_success_timestamp_seconds)", "legendFormat": "âge" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s", "min": 0, "color": { "mode": "fixed", "fixedColor": "green" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never",
+                      "thresholdsStyle": { "mode": "line" } },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "transparent", "value": null }, { "color": "red", "value": {{ rpo_limit }} } ] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": false },
+                   "tooltip": { "mode": "single", "sort": "none" } }
+    },
+    {
+      "id": 7, "type": "row", "title": "RTO : temps pour remettre la base en état",
+      "collapsed": false, "gridPos": { "h": 1, "w": 24, "x": 0, "y": 16 }, "panels": []
+    },
+    {
+      "id": 8, "type": "stat", "title": "RTO testé (base temporaire)",
+      "description": "Durée de la dernière restauration de test (sudo restore-db.sh --test, lancé aussi par Ansible).",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 17 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_restore_test_duration_seconds)" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s", "decimals": 2, "noValue": "pas encore testé", "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null }, { "color": "orange", "value": 60 }, { "color": "red", "value": 300 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 9, "type": "stat", "title": "Dernier test de restauration il y a",
+      "description": "Orange après 7 jours sans test : la sauvegarde n'est plus prouvée.",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 17 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "time() - max(backup_restore_test_timestamp_seconds)" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s", "decimals": 0, "noValue": "jamais", "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null }, { "color": "orange", "value": 604800 } ] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 10, "type": "stat", "title": "Dernière vraie restauration",
+      "description": "Temps de remise en place de la base (après OUI dans restore-db.sh).",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 17 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_restore_duration_seconds)" } ],
+      "fieldConfig": {
+        "defaults": { "unit": "s", "decimals": 2, "noValue": "aucune", "color": { "mode": "fixed", "fixedColor": "blue" } },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 11, "type": "stat", "title": "Avec tous les contrôles",
+      "description": "Empreinte, test, restauration, comptage, état Galera et réponse du site.",
+      "datasource": {{ ds }},
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 17 },
+      "targets": [ { "refId": "A", "datasource": {{ ds }}, "expr": "max(backup_restore_total_seconds)" } ],
+      "fieldConfig": {
+        "defaults": { "unit": "s", "decimals": 2, "noValue": "aucune", "color": { "mode": "fixed", "fixedColor": "blue" } },
+        "overrides": []
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "center", "textMode": "value",
+                   "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Pages de l'application (les memes que dans le role web)
+web_pages: [login.php, logout.php, index.php, edit.php, delete.php]

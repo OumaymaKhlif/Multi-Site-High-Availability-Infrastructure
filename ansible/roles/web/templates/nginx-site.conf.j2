@@ -1,0 +1,23 @@
+server {
+    # le serveur écoute les requêtes HTTP sur le port 80
+    listen 80 default_server;
+
+    # Dossier où se trouvent les fichiers du site web.
+    root /var/www/html;
+
+    # Page d'accueil
+    index index.php;
+
+    location / {
+        # Sert le fichier demandé, sinon erreur 404
+        try_files $uri $uri/ =404;
+    }
+
+    location ~ \.php$ {
+        # Paramètres standards FastCGI permettent à Nginx de transmettre correctement les fichiers PHP à PHP-FPM
+        include snippets/fastcgi-php.conf;
+
+        # Indique à Nginx où trouver PHP-FPM (via un socket Unix) pour lui envoyer les fichiers PHP à exécuter
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+    }
+}

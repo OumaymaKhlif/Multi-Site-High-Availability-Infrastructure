@@ -1,0 +1,16 @@
+<?php
+
+// Charge la connexion
+require 'config.php';
+
+// Exige d'être connecté
+auth();
+
+// Vérifie le jeton CSRF
+check();
+
+// Supprime l'étudiant (requête préparée)
+$pdo->prepare('DELETE FROM etudiants WHERE cin = ?')->execute([$_POST['cin'] ?? '']);
+
+// Retour à la liste
+header('Location: index.php');

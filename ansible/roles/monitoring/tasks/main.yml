@@ -1,0 +1,71 @@
+# Dossier de travail sur k3s-master (0700 : le fichier contient le mot de passe Grafana)
+- name: Creer le dossier de la surveillance
+  file:
+    path: /opt/monitoring
+    state: directory
+    mode: "0700"
+
+# Namespace monitoring (le Secret ci-dessous doit y etre cree avant Grafana)
+- name: Creer le namespace monitoring
+  command: k3s kubectl create namespace monitoring
+  register: mon_ns
+  changed_when: mon_ns.rc == 0
+  failed_when: mon_ns.rc != 0 and 'AlreadyExists' not in mon_ns.stderr
+
+# Compte admin de Grafana dans un Secret (jamais en clair dans les manifestes)
+- name: Creer le Secret grafana-admin
+  shell: |
+    Y=$(k3s kubectl -n monitoring create secret generic grafana-admin \
+          --from-literal=admin-user=admin \
+          --from-literal=admin-password='{{ grafana_admin_password }}' --dry-run=client -o yaml)
+    if echo "$Y" | k3s kubectl diff -f - >/dev/null; then
+      echo inchange
+    else
+      echo "$Y" | k3s kubectl apply -f -
+    fi
+  args:
+    executable: /bin/bash
+  register: grafana_secret
+  changed_when: "'inchange' not in grafana_secret.stdout"
+  no_log: true
+
+# Tableau "Sauvegardes de la base (RPO et RTO)" : genere depuis les variables backup_*
+- name: Preparer le tableau des sauvegardes
+  template:
+    src: sauvegardes.json.j2
+    dest: /opt/monitoring/sauvegardes.json
+    mode: "0644"
+
+# Livre a Grafana par une ConfigMap : rien a telecharger au demarrage
+- name: Creer la ConfigMap grafana-dashboards-infra
+  shell: |
+    k3s kubectl -n monitoring create configmap grafana-dashboards-infra \
+      --from-file=sauvegardes.json=/opt/monitoring/sauvegardes.json --dry-run=client -o yaml \
+      | k3s kubectl apply -f -
+  args:
+    executable: /bin/bash
+  register: dash_cm
+  changed_when: "'unchanged' not in dash_cm.stdout"
+
+- name: Preparer les manifestes
+  template:
+    src: monitoring.yaml.j2
+    dest: /opt/monitoring/monitoring.yaml
+    mode: "0600"
+
+# k3s installe les 2 charts Helm decrits dans ces manifestes
+- name: Installer Prometheus et Grafana
+  command: k3s kubectl apply -f /opt/monitoring/monitoring.yaml
+  register: mon_apply
+  changed_when: "'configured' in mon_apply.stdout or 'created' in mon_apply.stdout"
+
+# Attend que les 3 deploiements soient prets (premier lancement : telechargement des images)
+- name: Attendre Prometheus, kube-state-metrics et Grafana
+  shell: >
+    k3s kubectl -n monitoring rollout status deployment/{{ item }} --timeout=60s
+  loop: [prometheus-server, prometheus-kube-state-metrics, grafana]
+  register: mon_ready
+  until: mon_ready.rc == 0
+  retries: 20
+  delay: 15
+  changed_when: false

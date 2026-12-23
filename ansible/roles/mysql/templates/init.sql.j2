@@ -1,0 +1,23 @@
+-- Crée la base si elle n'existe pas
+CREATE DATABASE IF NOT EXISTS {{ db_name }};
+
+-- Crée l'utilisateur, autorisé depuis le LAN 10.30.30.x
+CREATE USER IF NOT EXISTS '{{ db_user }}'@'10.30.30.%' IDENTIFIED BY '{{ db_password }}';
+
+-- Force le mot de passe actuel, même si l'utilisateur existait déjà
+ALTER USER '{{ db_user }}'@'10.30.30.%' IDENTIFIED BY '{{ db_password }}';
+
+-- Droits sur cette base uniquement
+GRANT ALL PRIVILEGES ON {{ db_name }}.* TO '{{ db_user }}'@'10.30.30.%';
+
+-- Recharge les droits
+FLUSH PRIVILEGES;
+
+-- Table des étudiants
+CREATE TABLE IF NOT EXISTS {{ db_name }}.etudiants (
+  cin VARCHAR(8) PRIMARY KEY,        -- CIN : identifiant unique de l'étudiant
+  nom VARCHAR(50) NOT NULL,          -- nom de famille
+  prenom VARCHAR(50) NOT NULL,       -- prénom
+  email VARCHAR(100) NOT NULL UNIQUE, -- email (unique : pas de doublon)
+  filiere VARCHAR(50) NOT NULL       -- filière d'études
+);

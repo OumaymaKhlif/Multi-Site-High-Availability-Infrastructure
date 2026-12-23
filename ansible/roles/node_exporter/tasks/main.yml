@@ -1,0 +1,25 @@
+# node-exporter : un petit service qui publie l'etat de la VM (CPU, memoire, disque,
+# reseau) sur http://<IP>:9100/metrics. Prometheus vient le lire toutes les 30 s.
+# Paquet Debian, sans les "recommends" (minuteurs apt/smartmon inutiles ici).
+- name: Installer node-exporter
+  apt:
+    name: prometheus-node-exporter
+    state: present
+    install_recommends: false
+    update_cache: true
+
+- name: Demarrer node-exporter
+  service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+
+# Verifie que la page de metriques repond sur l'IP du LAN
+- name: Verifier la page de metriques
+  uri:
+    url: "http://{{ lan_ip }}:9100/metrics"
+    return_content: false
+  register: node_metrics
+  retries: 5
+  delay: 3
+  until: node_metrics.status == 200

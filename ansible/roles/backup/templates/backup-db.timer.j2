@@ -1,0 +1,12 @@
+[Unit]
+Description=Sauvegarde {{ backup_interval }} de la base {{ db_name }} (RPO {{ backup_rpo_seconds }} s)
+
+[Timer]
+OnCalendar={{ backup_interval }}
+# Petit decalage aleatoire (1 min max) : d'ou la marge de 5 min dans Grafana
+RandomizedDelaySec=60
+# Si la VM etait eteinte a l'heure prevue, la sauvegarde part au demarrage
+Persistent=true
+
+[Install]
+WantedBy=timers.target

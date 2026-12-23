@@ -1,0 +1,65 @@
+<?php
+
+// Charge la connexion
+require 'config.php';
+
+// Exige d'être connecté
+auth();
+
+// Si le formulaire de modification est envoyé
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    // Vérifie le jeton CSRF
+    check();
+
+    // Met à jour l'étudiant (requête préparée)
+    $pdo->prepare('UPDATE etudiants SET nom=?, prenom=?, email=?, filiere=? WHERE cin=?')
+        ->execute([$_POST['nom'], $_POST['prenom'], $_POST['email'], $_POST['filiere'], $_POST['cin']]);
+
+    // Retour à la liste
+    header('Location: index.php'); exit;
+}
+// Récupérer les informations de l'étudiant à modifier 
+
+// Lit l'étudiant à modifier
+$s = $pdo->prepare('SELECT * FROM etudiants WHERE cin = ?');
+
+// Exécute avec le CIN de l'URL
+$s->execute([$_GET['cin'] ?? '']);
+
+// Récupère la ligne
+$r = $s->fetch(PDO::FETCH_ASSOC);
+
+// Introuvable : arrêt
+if (!$r) { die('Étudiant introuvable'); }
+?>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modifier un étudiant</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar"><h1>Gestion des étudiants</h1><a class="btn btn-light btn-sm" href="index.php">Retour à la liste</a></nav><!-- Barre avec retour -->
+  <div class="container" style="max-width:700px">
+    <section class="card">
+      <h2>Modifier l'étudiant <?= h($r['cin']) ?></h2>
+      <form method="post">
+        <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>"><!-- Jeton anti-CSRF -->
+        <input type="hidden" name="cin" value="<?= h($r['cin']) ?>"><!-- CIN non modifiable -->
+        <div class="grid">
+          <div><label>Nom</label><input name="nom" value="<?= h($r['nom']) ?>" required></div>
+          <div><label>Prénom</label><input name="prenom" value="<?= h($r['prenom']) ?>" required></div>
+          <div><label>Email</label><input name="email" type="email" value="<?= h($r['email']) ?>" required></div>
+          <div><label>Filière</label><input name="filiere" value="<?= h($r['filiere']) ?>" required></div>
+        </div>
+        <button class="btn btn-primary">Enregistrer</button>
+        <a class="btn btn-light" href="index.php">Annuler</a><!-- Annule sans enregistrer -->
+      </form>
+    </section>
+  </div>
+</body>
+</html>

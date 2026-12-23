@@ -1,0 +1,102 @@
+#!/bin/bash
+# Restauration de la base {{ db_name }}.
+#   sudo restore-db.sh                 -> teste la derniere sauvegarde, puis remplace la base si on tape OUI
+#   sudo restore-db.sh <fichier>       -> idem avec une sauvegarde choisie
+#   sudo restore-db.sh --test          -> test seul (utilise par Ansible), rien n'est remplace
+# Le test se fait dans une base temporaire LOCALE (wsrep_on=OFF) : rien ne part vers les autres sites.
+# La vraie restauration, elle, passe par Galera : elle arrive aussi sur les 2 autres sites.
+set -euo pipefail
+
+DIR={{ backup_dir }}
+DB={{ db_name }}
+TMP=${DB}_restore_test
+METRICS={{ backup_metrics_dir }}
+LOCAL=(mysql "--init-command=SET SESSION wsrep_on=OFF")
+
+TEST_ONLY=0
+if [ "${1:-}" = "--test" ]; then TEST_ONLY=1; shift; fi
+FILE=${1:-$(ls -1r "$DIR/$DB"-*.sql.gz | head -1)}
+[ -f "$FILE" ] || { echo "Sauvegarde introuvable : $FILE"; exit 1; }
+
+ms() { date +%s%3N; }
+sec() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", (b - a) / 1000 }'; }
+
+# Ecrit un fichier de metriques pour node-exporter (temporaire puis renommage)
+write_prom() {
+  local file=$METRICS/$1; shift
+  printf '%s\n' "$@" > "$file.tmp"
+  chmod 0644 "$file.tmp"
+  mv "$file.tmp" "$file"
+}
+
+echo "Sauvegarde : $FILE"
+START=$(ms)
+
+# 1. Empreinte : le fichier n'est pas abime
+( cd "$(dirname "$FILE")" && sha256sum -c --quiet "$(basename "$FILE").sha256" )
+echo "Empreinte  : OK"
+
+# 2. Restauration dans la base temporaire (mesure du temps = RTO teste)
+"${LOCAL[@]}" -e "DROP DATABASE IF EXISTS $TMP; CREATE DATABASE $TMP"
+T1=$(ms)
+zcat "$FILE" | "${LOCAL[@]}" "$TMP"
+T2=$(ms)
+
+# 3. Ce qui reviendrait
+N_SAVE=$(mysql -N -e "SELECT COUNT(*) FROM $TMP.etudiants")
+N_PROD=$(mysql -N -e "SELECT COUNT(*) FROM $DB.etudiants")
+echo "Etudiants  : base actuelle=$N_PROD, dans la sauvegarde=$N_SAVE"
+echo "Absents de la base actuelle (reviendraient) :"
+mysql -t -e "SELECT s.cin, s.nom, s.prenom FROM $TMP.etudiants s
+             LEFT JOIN $DB.etudiants p ON p.cin = s.cin WHERE p.cin IS NULL"
+echo "Ajoutes depuis la sauvegarde (seraient perdus) :"
+mysql -t -e "SELECT p.cin, p.nom, p.prenom FROM $DB.etudiants p
+             LEFT JOIN $TMP.etudiants s ON s.cin = p.cin WHERE s.cin IS NULL"
+"${LOCAL[@]}" -e "DROP DATABASE $TMP"
+
+TEST_S=$(sec "$T1" "$T2")
+echo "Test       : restauration en $TEST_S s"
+write_prom restore-test.prom \
+  "# HELP backup_restore_test_duration_seconds Duree du dernier test de restauration (RTO teste)." \
+  "# TYPE backup_restore_test_duration_seconds gauge" \
+  "backup_restore_test_duration_seconds{db=\"$DB\"} $TEST_S" \
+  "# HELP backup_restore_test_timestamp_seconds Heure du dernier test de restauration reussi." \
+  "# TYPE backup_restore_test_timestamp_seconds gauge" \
+  "backup_restore_test_timestamp_seconds{db=\"$DB\"} $(date +%s)"
+
+[ "$TEST_ONLY" = 1 ] && { echo "TEST OK (rien n'a ete remplace)"; exit 0; }
+
+# 4. Vraie restauration, seulement apres confirmation
+echo
+echo "ATTENTION : la base $DB sera remplacee sur les 3 sites (Galera)."
+read -r -p "Taper OUI pour continuer : " ANSWER
+[ "$ANSWER" = "OUI" ] || { echo "Annule, rien n'a change."; exit 0; }
+
+T3=$(ms)
+zcat "$FILE" | mysql "$DB"
+T4=$(ms)
+
+# 5. Controles
+N_AFTER=$(mysql -N -e "SELECT COUNT(*) FROM $DB.etudiants")
+STATE=$(mysql -N -e "SHOW STATUS LIKE 'wsrep_local_state_comment'" | awk '{print $2}')
+SIZE=$(mysql -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" | awk '{print $2}')
+HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://{{ vip }}/ || echo "injoignable")
+END=$(ms)
+
+RESTORE_S=$(sec "$T3" "$T4")
+TOTAL_S=$(sec "$START" "$END")
+echo "Etudiants  : $N_AFTER"
+echo "Galera     : $STATE, $SIZE noeuds"
+echo "Site       : HTTP $HTTP (http://{{ vip }}/)"
+echo "RTO        : restauration $RESTORE_S s, $TOTAL_S s avec tous les controles"
+
+write_prom restore.prom \
+  "# HELP backup_restore_duration_seconds Duree de la derniere vraie restauration." \
+  "# TYPE backup_restore_duration_seconds gauge" \
+  "backup_restore_duration_seconds{db=\"$DB\"} $RESTORE_S" \
+  "# HELP backup_restore_total_seconds Duree de la derniere vraie restauration avec les controles." \
+  "# TYPE backup_restore_total_seconds gauge" \
+  "backup_restore_total_seconds{db=\"$DB\"} $TOTAL_S" \
+  "# HELP backup_restore_timestamp_seconds Heure de la derniere vraie restauration." \
+  "# TYPE backup_restore_timestamp_seconds gauge" \
+  "backup_restore_timestamp_seconds{db=\"$DB\"} $(date +%s)"

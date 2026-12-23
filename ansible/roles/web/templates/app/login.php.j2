@@ -1,0 +1,66 @@
+<?php
+
+// Charge la connexion et les fonctions
+require 'config.php';
+
+// Message d'erreur vide par défaut
+$err = '';
+
+// Si le formulaire est envoyé
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    // Vérifie le jeton CSRF
+    check();
+
+    // Cherche l'admin par son nom (requête préparée : anti-injection SQL)
+    $s = $pdo->prepare('SELECT password_hash FROM admins WHERE username = ?');
+
+    // Exécute avec le nom saisi
+    $s->execute([$_POST['username'] ?? '']);
+
+    // Récupère le hash stocké
+    $hash = $s->fetchColumn();
+
+    // Compare le mot de passe saisi avec le hash
+    if ($hash && password_verify($_POST['password'] ?? '', $hash)) {
+
+        // Nouvel identifiant de session (anti-fixation de session)
+        session_regenerate_id(true);
+
+        // Marque l'admin comme connecté
+        $_SESSION['admin'] = true;
+
+        // Redirige vers la liste
+        header('Location: index.php'); exit;
+    }
+    // Message d'échec
+    $err = 'Identifiants incorrects';
+}
+?>
+<!--afficher le formulaire de connexion de l'administrateur, avec un jeton CSRF caché-->
+<h2>Connexion admin</h2>
+<!DOCTYPE html>
+<html lang="fr"><!-- Page en français -->
+<head>
+  <meta charset="UTF-8"><!-- Encodage des accents -->
+  <meta name="viewport" content="width=device-width, initial-scale=1"><!-- Adapté au mobile -->
+  <title>Connexion | Gestion des étudiants</title><!-- Titre de l'onglet -->
+  <link rel="stylesheet" href="style.css"><!-- Charge la feuille de style -->
+</head>
+<body class="login-page">
+  <main class="login-card"><!-- Carte centrale -->
+    <div class="logo">GE</div><!-- Logo -->
+    <h1>Gestion des étudiants</h1>
+    <p class="subtitle">Connectez-vous à l'espace administrateur</p>
+    <?php if ($err): ?><div class="alert"><?= h($err) ?></div><?php endif; ?><!-- Erreur affichée seulement si elle existe -->
+    <form method="post"><!-- Envoi sécurisé en POST -->
+      <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>"><!-- Jeton anti-CSRF -->
+      <label for="username">Utilisateur</label>
+      <input id="username" name="username" autocomplete="username" required><!-- Nom admin -->
+      <label for="password">Mot de passe</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required><!-- Mot de passe masqué -->
+      <button class="btn btn-primary btn-block">Se connecter</button><!-- Validation -->
+    </form>
+  </main>
+</body>
+</html>

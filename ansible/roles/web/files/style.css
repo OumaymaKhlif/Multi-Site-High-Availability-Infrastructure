@@ -1,0 +1,76 @@
+/* Variables : palette de couleurs du site */
+:root { --primary:#2563eb; --primary-dark:#1d4ed8; --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --danger:#dc2626; }
+/* Réinitialisation : même calcul de taille pour tous les éléments */
+* { box-sizing:border-box; margin:0; padding:0; }
+/* Police système moderne, fond gris clair */
+body { font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+
+/* ---------- Page de connexion ---------- */
+/* Centre la carte au milieu de l'écran, avec un fond dégradé */
+.login-page { min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#1e3a8a,#2563eb); padding:20px; }
+/* Carte blanche arrondie avec ombre */
+.login-card { background:var(--card); width:100%; max-width:400px; padding:40px 32px; border-radius:16px; box-shadow:0 20px 50px rgba(0,0,0,.25); }
+/* Pastille ronde du logo */
+.logo { width:56px; height:56px; margin:0 auto 16px; border-radius:50%; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:20px; }
+/* Titre et sous-titre centrés */
+.login-card h1 { text-align:center; font-size:22px; }
+.subtitle { text-align:center; color:var(--muted); font-size:14px; margin:6px 0 24px; }
+
+/* ---------- Formulaires ---------- */
+/* Étiquette au-dessus du champ */
+label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+/* Champs de saisie : bordure fine, coins arrondis */
+input { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-size:14px; margin-bottom:16px; background:#fff; }
+/* Contour bleu quand le champ est actif */
+input:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 3px rgba(37,99,235,.2); }
+
+/* ---------- Boutons ---------- */
+/* Style commun des boutons et liens-boutons */
+.btn { display:inline-block; padding:10px 18px; border:none; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; text-decoration:none; transition:.15s; }
+/* Bouton principal bleu */
+.btn-primary { background:var(--primary); color:#fff; }
+.btn-primary:hover { background:var(--primary-dark); }
+/* Bouton secondaire gris clair */
+.btn-light { background:#e2e8f0; color:var(--text); }
+.btn-light:hover { background:#cbd5e1; }
+/* Petits boutons du tableau */
+.btn-sm { padding:6px 12px; font-size:13px; }
+/* Bouton de suppression rouge */
+.btn-danger { background:#fee2e2; color:var(--danger); }
+.btn-danger:hover { background:var(--danger); color:#fff; }
+/* Bouton sur toute la largeur */
+.btn-block { width:100%; }
+
+/* ---------- Messages ---------- */
+/* Bandeau d'erreur rouge clair */
+.alert { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; padding:10px 14px; border-radius:8px; font-size:14px; margin-bottom:16px; }
+
+/* ---------- Application (après connexion) ---------- */
+/* Barre de navigation bleu foncé en haut */
+.navbar { background:#0f172a; color:#fff; padding:14px 32px; display:flex; justify-content:space-between; align-items:center; }
+.navbar h1 { font-size:18px; }
+/* Pastille indiquant le serveur qui répond (utile pour le failover) */
+.badge { background:#1e293b; color:#94a3b8; padding:4px 10px; border-radius:20px; font-size:12px; margin-left:12px; }
+/* Zone de contenu centrée */
+.container { max-width:1100px; margin:32px auto; padding:0 20px; }
+/* Carte blanche générique */
+.card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px; margin-bottom:24px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+.card h2 { font-size:17px; margin-bottom:16px; }
+/* Grille responsive : champs côte à côte */
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:0 16px; }
+
+/* ---------- Tableau ---------- */
+/* Tableau pleine largeur */
+table { width:100%; border-collapse:collapse; font-size:14px; }
+/* En-tête gris */
+th { text-align:left; background:#f8fafc; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; padding:12px; border-bottom:1px solid var(--border); }
+td { padding:12px; border-bottom:1px solid var(--border); }
+/* Ligne surlignée au survol */
+tr:hover td { background:#f8fafc; }
+/* Colonne des actions alignée à droite */
+.actions { display:flex; gap:8px; justify-content:flex-end; }
+.actions form { margin:0; }
+/* Compteur d'étudiants */
+.count { color:var(--muted); font-size:14px; font-weight:400; }
+/* Écran étroit : le tableau défile horizontalement */
+.table-wrap { overflow-x:auto; }

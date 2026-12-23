@@ -1,0 +1,41 @@
+#!/bin/bash
+# Sauvegarde a chaud de la base {{ db_name }} (sans arreter MariaDB ni Galera).
+# Lance par backup-db.timer, sous l'utilisateur Linux "backup" (compte MariaDB en lecture seule).
+set -euo pipefail
+
+DIR={{ backup_dir }}
+DB={{ db_name }}
+KEEP_HOURLY={{ backup_keep_hourly }}
+KEEP_DAILY={{ backup_keep_daily }}
+
+cd "$DIR"
+NAME=$DB-$(date +%Y%m%d-%H%M).sql.gz
+
+# --single-transaction : photo coherente sans bloquer les ecritures (InnoDB)
+# --routines --triggers : garde aussi les procedures et declencheurs
+mysqldump --single-transaction --routines --triggers "$DB" | gzip > "$NAME.tmp"
+
+# Relit le fichier compresse : s'il est abime, on s'arrete ici (pas de metrique => alerte)
+gzip -t "$NAME.tmp"
+
+# Le fichier n'apparait sous son vrai nom qu'une fois complet et verifie
+mv "$NAME.tmp" "$NAME"
+sha256sum "$NAME" > "$NAME.sha256"
+
+# Rotation : les KEEP_HOURLY dernieres + la plus recente de chaque jour sur KEEP_DAILY jours
+LIMIT=$(date -d "-$KEEP_DAILY days" +%Y%m%d)
+declare -A SEEN=()
+i=0
+for f in $(ls -1r "$DB"-*.sql.gz); do
+  i=$((i + 1))
+  [ "$i" -le "$KEEP_HOURLY" ] && continue
+  DAY=${f#"$DB"-}
+  DAY=${DAY:0:8}
+  if [[ "$DAY" =~ ^[0-9]{8}$ ]] && [ "$DAY" -ge "$LIMIT" ] && [ -z "${SEEN[$DAY]:-}" ]; then
+    SEEN[$DAY]=1
+    continue
+  fi
+  rm -f "$f" "$f.sha256"
+done
+
+echo "OK $DIR/$NAME"

@@ -1,0 +1,81 @@
+# --- Ancienne version (cron + mysql-backup.sh) : retiree pour eviter 2 sauvegardes par heure ---
+- name: Supprimer l'ancienne tache cron
+  cron:
+    name: "sauvegarde {{ db_name }}"
+    state: absent
+
+- name: Supprimer les anciens scripts
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/sbin/mysql-backup.sh
+    - /usr/local/sbin/mysql-restore-test.sh
+
+# --- Compte MariaDB "backup" : lecture seule, sans mot de passe (unix_socket) ---
+# MariaDB reconnait l'utilisateur Linux "backup" (fourni par Debian) : aucun secret stocke.
+- name: Creer le compte MariaDB backup (lecture seule)
+  command: >
+    mysql -e "CREATE USER IF NOT EXISTS 'backup'@'localhost' IDENTIFIED VIA unix_socket;
+    GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON {{ db_name }}.* TO 'backup'@'localhost';
+    GRANT SELECT ON mysql.proc TO 'backup'@'localhost';"
+  changed_when: false
+
+# Dossier des sauvegardes : lisible par backup et root seulement
+- name: Creer le dossier des sauvegardes
+  file:
+    path: "{{ backup_dir }}"
+    state: directory
+    owner: backup
+    group: backup
+    mode: "0700"
+
+# Dossier lu par node-exporter (il existe deja si le role node_exporter est passe)
+- name: Creer le dossier des metriques
+  file:
+    path: "{{ backup_metrics_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Installer les scripts
+  template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    mode: "0755"
+  loop:
+    - backup-db.sh
+    - backup-metric.sh
+    - restore-db.sh
+
+- name: Installer le service et le timer
+  template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - backup-db.service
+    - backup-db.timer
+  register: backup_units
+
+- name: Activer le timer (une sauvegarde par heure)
+  systemd:
+    name: backup-db.timer
+    state: started
+    enabled: true
+    daemon_reload: "{{ backup_units.changed }}"
+
+# Une sauvegarde tout de suite : le tableau Grafana n'attend pas l'heure suivante
+- name: Lancer une sauvegarde maintenant
+  systemd:
+    name: backup-db.service
+    state: started
+
+# Test de restauration (base temporaire, rien n'est remplace) : mesure le RTO
+- name: Tester la restauration
+  command: /usr/local/sbin/restore-db.sh --test
+  register: restore_test
+  changed_when: false
+
+- name: Afficher le resultat du test
+  debug:
+    var: restore_test.stdout_lines

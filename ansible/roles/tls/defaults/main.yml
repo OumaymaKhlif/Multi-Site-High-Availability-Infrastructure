@@ -1,0 +1,2 @@
+# Dossier de la CA et des certificats, sur la VM ansible (a cote du playbook)
+pki_dir: "{{ playbook_dir }}/pki"

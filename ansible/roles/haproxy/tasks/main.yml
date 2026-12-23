@@ -1,0 +1,39 @@
+# Installe HAProxy et Keepalived
+- name: Installer HAProxy et Keepalived
+  apt:
+    name: [haproxy, keepalived]
+    state: present
+    update_cache: true
+
+# Autorise HAProxy à écouter sur la VIP même s'il ne la possède pas (cas du BACKUP)
+- name: Autoriser le bind sur IP non locale
+  sysctl:
+    name: net.ipv4.ip_nonlocal_bind
+    value: "1"
+    state: present
+    sysctl_set: true
+
+# Envoie la config HAProxy ; déclenche le rechargement si elle change
+- name: Configurer HAProxy
+  template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: haproxy -c -f %s
+  notify: Redémarrer HAProxy
+
+# Envoie la config Keepalived ; déclenche le redémarrage si elle change
+- name: Configurer Keepalived
+  template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
+  notify: Redémarrer Keepalived
+
+# Démarre les 2 services et les active au boot
+- name: Démarrer les services
+  service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [haproxy, keepalived]

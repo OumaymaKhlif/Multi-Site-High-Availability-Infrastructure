@@ -1,0 +1,146 @@
+# Deployment : garde {{ app_replicas }} copies (pods) de l'application en marche
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gestion-etudiants
+spec:
+  replicas: {{ app_replicas }}
+  selector:
+    matchLabels:
+      app: gestion-etudiants
+  template:
+    metadata:
+      labels:
+        app: gestion-etudiants
+    spec:
+      # Un pod par noeud : au plus 1 pod d'ecart entre les noeuds.
+      # Honor : un noeud en panne (marque "taint") n'est pas compte, les pods vont ailleurs.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app: gestion-etudiants
+          # Ne compter que les pods de la MEME version : pendant une mise a jour,
+          # les anciens pods (bientot supprimes) ne doivent pas fausser la repartition
+          matchLabelKeys:
+            - pod-template-hash
+      # Noeud perdu : recreer ses pods ailleurs apres 30 s (au lieu de 5 min)
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      containers:
+        - name: web
+          image: {{ app_image }}
+          # L'image est importee a la main sur chaque noeud : ne jamais la telecharger
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 80
+          # Le pod ne recoit du trafic que si Apache repond (fichier statique : pas besoin de la base)
+          readinessProbe:
+            httpGet:
+              path: /style.css
+              port: 80
+            periodSeconds: 5
+          volumeMounts:
+            # config.php vient du Secret, pose a cote des pages
+            - name: config
+              mountPath: /var/www/html/config.php
+              subPath: config.php
+              readOnly: true
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - name: config
+          secret:
+            secretName: app-config
+---
+# Service : une adresse stable devant les pods, avec "cookie collant" (meme pod pour un visiteur)
+apiVersion: v1
+kind: Service
+metadata:
+  name: gestion-etudiants
+  annotations:
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: "srv"
+spec:
+  selector:
+    app: gestion-etudiants
+  ports:
+    - port: 80
+      targetPort: 80
+---
+# Middleware Traefik : si un pod ne repond pas (erreur reseau), retenter la requete
+# jusqu'a 3 fois, sur un autre pod si possible
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: retry
+spec:
+  retry:
+    attempts: 3
+    initialInterval: 100ms
+---
+# Middleware Traefik : renvoie le visiteur HTTP vers la meme adresse en HTTPS,
+# sur le port {{ public_https_port }} (celui que le PC voit, et que HAProxy ecoute aussi dans le LAN)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    port: "{{ public_https_port }}"
+    permanent: false
+---
+# Ingress HTTPS : Traefik (fourni avec k3s) envoie toutes les adresses vers le Service
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gestion-etudiants
+  annotations:
+    # Seulement sur l'entree HTTPS de Traefik (port 443)
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # Applique le middleware "retry" (namespace default) a toutes les requetes
+    traefik.ingress.kubernetes.io/router.middlewares: default-retry@kubernetescrd
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gestion-etudiants
+                port:
+                  number: 80
+---
+# Ingress HTTP : sur l'entree HTTP de Traefik (port 80), toute adresse (y compris /grafana)
+# est redirigee vers HTTPS ; le Service n'est jamais appele ici
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gestion-etudiants-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: default-redirect-https@kubernetescrd
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gestion-etudiants
+                port:
+                  number: 80

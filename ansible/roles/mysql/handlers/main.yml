@@ -1,0 +1,6 @@
+# Il est executé seulement si notifié (en cas les adresses d'écoute change)
+# Redémarre MariaDB pour appliquer la nouvelle config
+- name: Redémarrer MariaDB
+  service:
+    name: mariadb
+    state: restarted

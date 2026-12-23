@@ -1,0 +1,106 @@
+# Reglages generaux
+global
+    # Envoie les logs au systeme
+    log /dev/log local0
+    # Lance HAProxy en tache de fond
+    daemon
+
+# Reglages communs aux sections suivantes
+defaults
+    # Mode TCP simple (adapte au web et a MySQL)
+    mode tcp
+    # Active les logs
+    log global
+    # Delai max pour se connecter au serveur (court : un noeud fige est vite abandonne)
+    timeout connect 3s
+    # Delai max d'inactivite cote client
+    timeout client 30s
+    # Delai max d'inactivite cote serveur
+    timeout server 30s
+    # Si la connexion vers un serveur echoue, reessayer jusqu'a 3 fois...
+    retries 3
+    # ...et, des le 1er nouvel essai, sur un AUTRE serveur du groupe (au lieu de couper le client)
+    option redispatch 1
+    # Test de sante toutes les 2 s ; DOWN apres 2 echecs (au lieu de 3), UP apres 2 reussites
+    default-server inter 2s fall 2 rise 2
+
+# Entree HTTP
+frontend http_in
+    # Ecoute sur toutes les IP locales (y compris la VIP), port 80
+    bind *:{{ haproxy_http_port }}
+    # Envoie tout vers le groupe web
+    default_backend web_servers
+
+# Groupe web : les 2 noeuds k3s (Traefik, port 80), la VM web, puis les autres sites en secours
+backend web_servers
+    # Repartit les nouvelles connexions a tour de role entre les noeuds k3s
+    balance roundrobin
+    # Test de sante HTTP : un fichier statique de l'appli doit repondre 200
+    # (un simple test TCP verrait Traefik ouvert meme si aucun pod ne repond)
+    option httpchk
+    http-check send meth GET uri /style.css
+    http-check expect status 200
+{% for h in groups['k3s'] %}
+    # Noeud k3s {{ h }} : test fait en HTTPS sur le port 443, car en HTTP Traefik
+    # repond par une redirection (302) et non 200 ; verify none : test interne
+    server {{ h }} {{ hostvars[h].lan_ip }}:80 check port 443 check-ssl verify none
+{% endfor %}
+    # Ancienne VM web : utilisee seulement si les 2 noeuds k3s tombent
+    server web1 {{ web_ip }}:80 check backup
+{% for s in remote_sites %}
+    # VIP du {{ s.name }} (par IPsec) : seulement si k3s et la VM web du site C tombent
+    server {{ s.name }} {{ s.vip }}:80 check port 443 check-ssl verify none backup
+{% endfor %}
+
+# Entree HTTPS : HAProxy ne dechiffre pas, il transmet le flux chiffre tel quel
+# (mode tcp) ; c'est Traefik, dans k3s, qui presente le certificat
+frontend https_in
+    bind *:{{ haproxy_https_port }}
+    # Aussi sur {{ public_https_port }} : la redirection de Traefik envoie vers ce port,
+    # le meme que celui du PC ; ainsi https://<adresse>:{{ public_https_port }} marche aussi dans le LAN
+    bind *:{{ public_https_port }}
+    default_backend web_tls
+
+# Groupe HTTPS : Traefik (port 443) sur les 2 noeuds k3s, puis les autres sites en secours
+backend web_tls
+    balance roundrobin
+    # Meme test de sante, en HTTPS sur le port 443 du noeud
+    option httpchk
+    http-check send meth GET uri /style.css
+    http-check expect status 200
+{% for h in groups['k3s'] %}
+    server {{ h }} {{ hostvars[h].lan_ip }}:443 check check-ssl verify none
+{% endfor %}
+    # Pas de VM web en secours ici : elle n'a pas de certificat
+{% for s in remote_sites %}
+    # VIP du {{ s.name }} (par IPsec) : son certificat contient aussi {{ app_domain }}
+    server {{ s.name }} {{ s.vip }}:443 check check-ssl verify none backup
+{% endfor %}
+
+# Surveillance : metriques pour Prometheus (/metrics) et page de statistiques (/stats)
+frontend stats
+    # Ici HAProxy lit le HTTP (mode http), contrairement aux autres entrees
+    mode http
+    bind *:{{ haproxy_stats_port }}
+    # Exportateur Prometheus integre a HAProxy (2.4 et plus)
+    http-request use-service prometheus-exporter if { path /metrics }
+    # Page web : etat UP/DOWN de chaque serveur, en direct
+    stats enable
+    stats uri /stats
+    stats refresh 10s
+
+# Entree MySQL
+frontend db_in
+    # Ecoute sur toutes les IP locales, port 3306
+    bind *:{{ haproxy_db_port }}
+    # Envoie tout vers le groupe MySQL
+    default_backend db_servers
+
+# Groupe MySQL
+backend db_servers
+    # Base locale (site C) : utilisee en priorite
+    server db1 {{ db_ip }}:3306 check
+    # Base du site A : utilisee seulement si db1 tombe
+    server db2 10.5.5.8:3306 check backup
+    # Base du site B : utilisee seulement si db1 et db2 tombent
+    server db3 10.15.15.8:3306 check backup

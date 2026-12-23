@@ -1,0 +1,22 @@
+# Reglages de Traefik (l'Ingress fourni avec k3s). k3s lit ce fichier tout seul
+# s'il est pose dans /var/lib/rancher/k3s/server/manifests/ sur le control plane.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    # Un Traefik sur CHAQUE noeud (DaemonSet) au lieu d'un seul pod :
+    # si un noeud tombe, l'entree de l'autre noeud continue de marcher.
+    deployment:
+      kind: DaemonSet
+    service:
+      spec:
+        # Le port 80 d'un noeud envoie seulement vers le Traefik de CE noeud
+        # (pas vers celui d'un autre noeud, peut-etre en panne).
+        externalTrafficPolicy: Local
+    # Abandonner en 1 s (au lieu de 30 s) une connexion vers un pod qui ne repond pas
+    # (pod sur un noeud en panne) : la requete peut alors etre retentee ailleurs.
+    additionalArguments:
+      - "--serversTransport.forwardingTimeouts.dialTimeout=1s"

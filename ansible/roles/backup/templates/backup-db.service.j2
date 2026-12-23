@@ -1,0 +1,15 @@
+[Unit]
+Description=Sauvegarde de la base {{ db_name }}
+After=mariadb.service
+
+[Service]
+Type=oneshot
+# Compte Linux "backup" : MariaDB le reconnait (unix_socket), pas de mot de passe
+User=backup
+Group=backup
+ExecStart=/usr/local/sbin/backup-db.sh
+# "+" : lance en root, et seulement si la sauvegarde a reussi
+ExecStartPost=+/usr/local/sbin/backup-metric.sh
+# Priorite basse : ne ralentit pas le site
+Nice=19
+IOSchedulingClass=idle

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Lance juste apres backup-db.sh (seulement si la sauvegarde a reussi).
+# Ecrit l'heure, la taille et le nombre de sauvegardes pour node-exporter -> Prometheus -> Grafana.
+set -euo pipefail
+
+DIR={{ backup_dir }}
+DB={{ db_name }}
+PROM={{ backup_metrics_dir }}/backup.prom
+
+LAST=$(ls -1r "$DIR/$DB"-*.sql.gz | head -1)
+COUNT=$(ls -1 "$DIR/$DB"-*.sql.gz | wc -l)
+
+# Ecriture dans un fichier temporaire puis renommage : node-exporter ne lit jamais un fichier a moitie ecrit
+cat > "$PROM.tmp" <<EOF
+# HELP backup_last_success_timestamp_seconds Heure de la derniere sauvegarde reussie.
+# TYPE backup_last_success_timestamp_seconds gauge
+backup_last_success_timestamp_seconds{db="$DB"} $(stat -c %Y "$LAST")
+# HELP backup_last_size_bytes Taille de la derniere sauvegarde.
+# TYPE backup_last_size_bytes gauge
+backup_last_size_bytes{db="$DB"} $(stat -c %s "$LAST")
+# HELP backup_files Nombre de sauvegardes gardees sur la VM.
+# TYPE backup_files gauge
+backup_files{db="$DB"} $COUNT
+# HELP backup_rpo_seconds RPO vise.
+# TYPE backup_rpo_seconds gauge
+backup_rpo_seconds{db="$DB"} {{ backup_rpo_seconds }}
+EOF
+chmod 0644 "$PROM.tmp"
+mv "$PROM.tmp" "$PROM"

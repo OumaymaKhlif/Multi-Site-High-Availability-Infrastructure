@@ -1,0 +1,57 @@
+global_defs {
+    # Autorise l'exécution des scripts par root
+    enable_script_security
+    # Utilisateur qui exécute les scripts
+    script_user root
+}
+
+# Vérifie que HAProxy tourne (sinon la VIP bascule)
+
+vrrp_script chk_haproxy {
+    # Réussit seulement si HAProxy répond vraiment sur le port 80
+    script "/bin/bash -c 'echo > /dev/tcp/127.0.0.1/80'"   # réussit si le port 80 accepte une connexion
+    # Teste toutes les 2 secondes
+    interval 2
+    # Échec après 2 tests ratés
+    fall 2
+    # Succès après 2 tests réussis
+    rise 2
+    # Retire 20 de priorité en cas d'échec (100 -> 80 < 90)
+    weight -20
+}
+
+# Instance VRRP (gère la VIP)
+vrrp_instance VI_1 {
+
+    # MASTER ou BACKUP (vient de l'inventaire)
+    state {{ keepalived_state }}
+
+    # Interface LAN utilisée
+    interface {{ lan_iface }}
+
+    # Identifiant du groupe (identique sur les 2 VMs)
+    virtual_router_id {{ vrrp_id }}
+
+    # Priorité : la plus haute devient MASTER (100 / 90)
+    priority {{ keepalived_priority }}
+
+    # Envoie une annonce VRRP chaque seconde
+    advert_int 1
+    # Authentification entre les 2 haproxy
+    # les deux serveurs Keepalived utilisent le même mot de passe pour vérifier que les annonces VRRP proviennent bien du même groupe de serveurs
+    authentication {
+        # Type mot de passe simple
+        auth_type PASS
+        # Mot de passe partagé
+        auth_pass {{ vrrp_pass }}
+    }
+    # Adresse IP virtuelle portée par le MASTER
+    virtual_ipaddress {
+        # VIP et masque /24 sur l'interface LAN
+        {{ vip }}/24
+    }
+    # Lance le test de santé de HAProxy
+    track_script {
+        chk_haproxy
+    }
+}

@@ -1,0 +1,141 @@
+# Namespace : un "dossier" a part dans k3s pour tout ce qui concerne la surveillance
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+# Prometheus, installe par le controleur Helm de k3s (pas besoin de la commande helm)
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prometheus
+  namespace: kube-system
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: prometheus
+  version: "{{ prometheus_chart_version }}"
+  targetNamespace: monitoring
+  valuesContent: |-
+    # Le strict necessaire : pas d'alertes ni de pushgateway (memoire limitee)
+    alertmanager:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    # node-exporter est installe directement sur chaque VM (role node_exporter)
+    prometheus-node-exporter:
+      enabled: false
+    # kube-state-metrics : l'etat des objets k3s (pods prets, redemarrages...)
+    kube-state-metrics:
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
+    server:
+      global:
+        # Lire chaque cible toutes les 30 s
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      # Garder 7 jours d'historique, 1,5 Go au plus
+      retention: 7d
+      retentionSize: 1500MB
+      # Les donnees sur un disque du noeud (fourni par k3s : local-path)
+      persistentVolume:
+        enabled: true
+        size: 2Gi
+        storageClass: local-path
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 768Mi }
+    # Cibles en dehors de k3s : les VMs (node-exporter) et HAProxy
+    extraScrapeConfigs: |
+      - job_name: vms
+        static_configs:
+{% for h in groups['all'] %}
+          - targets: ["{{ hostvars[h].lan_ip }}:9100"]
+            labels: { instance: "{{ h }}" }
+{% endfor %}
+      - job_name: haproxy
+        static_configs:
+{% for h in groups['haproxy'] %}
+          - targets: ["{{ hostvars[h].lan_ip }}:{{ haproxy_stats_port }}"]
+            labels: { instance: "{{ h }}" }
+{% endfor %}
+---
+# Grafana : les tableaux de bord, ouverts sur https://<wan_ip>:8443/grafana/
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: grafana
+  namespace: kube-system
+spec:
+  repo: https://grafana.github.io/helm-charts
+  chart: grafana
+  version: "{{ grafana_chart_version }}"
+  targetNamespace: monitoring
+  valuesContent: |-
+    # Compte admin : lu dans le Secret grafana-admin (cree par Ansible)
+    admin:
+      existingSecret: grafana-admin
+    # Pas de disque : tableaux de bord et source de donnees sont recrees au demarrage
+    persistence:
+      enabled: false
+    testFramework:
+      enabled: false
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 384Mi }
+    # Grafana sous le chemin /grafana du site, en HTTPS seulement
+    # (en HTTP, l'Ingress gestion-etudiants-http redirige vers HTTPS)
+    ingress:
+      enabled: true
+      annotations:
+        traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      hosts: []
+      path: /grafana
+      pathType: Prefix
+    grafana.ini:
+      server:
+        root_url: "https://{{ wan_ip }}:{{ public_https_port }}/grafana/"
+        serve_from_sub_path: true
+      analytics:
+        reporting_enabled: false
+        check_for_updates: false
+    # Source de donnees : le Prometheus installe ci-dessus
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            # uid fixe : le tableau des sauvegardes y fait reference
+            uid: prometheus
+            url: http://prometheus-server.monitoring.svc
+            access: proxy
+            isDefault: true
+    # Tableaux de bord tout faits, telecharges depuis grafana.com au demarrage
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: default
+            orgId: 1
+            folder: Infra IT
+            type: file
+            options:
+              path: /var/lib/grafana/dashboards/default
+          # Tableaux du projet (sauvegardes RPO/RTO), lus dans la ConfigMap grafana-dashboards-infra
+          - name: infra
+            orgId: 1
+            folder: Infra IT
+            type: file
+            options:
+              path: /var/lib/grafana/dashboards/infra
+    dashboardsConfigMaps:
+      infra: grafana-dashboards-infra
+    dashboards:
+      default:
+{% for d in grafana_dashboards %}
+        {{ d.name }}:
+          gnetId: {{ d.id }}
+          revision: {{ d.revision }}
+          datasource: Prometheus
+{% endfor %}

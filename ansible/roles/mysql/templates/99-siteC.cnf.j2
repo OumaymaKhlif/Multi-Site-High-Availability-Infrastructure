@@ -1,0 +1,8 @@
+# .j2 : extension Jinja2, le moteur de modèles d’Ansible
+# il prend un fichier avec des variables et les remplace par leurs vraies valeurs
+
+# Section du serveur MariaDB
+[mysqld]
+# Adresse d'écoute (par défaut MariaDB n'écoute que en local)
+# Écouter = attendre les connexions entrantes sur une IP et un port
+bind-address = {{ mysql_bind_address }}

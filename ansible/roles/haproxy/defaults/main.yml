@@ -1,0 +1,6 @@
+# Port d'ecoute HTTP de la VIP
+haproxy_http_port: 80
+# Port d'ecoute HTTPS de la VIP (OPNsense y envoie le port 8443 du WAN)
+haproxy_https_port: 443
+# Port d'ecoute MySQL de la VIP
+haproxy_db_port: 3306

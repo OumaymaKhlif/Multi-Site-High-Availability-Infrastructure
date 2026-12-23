@@ -1,0 +1,87 @@
+# Applique le rôle mysql au groupe "db"
+- hosts: db
+  roles:
+    - mysql
+  tags:
+    - mysql
+
+# Rôle web sur le groupe "webservers"
+- hosts: webservers
+  roles:
+    - web
+  tags:
+    - web
+
+# Rôle haproxy sur le groupe "haproxy" (haproxy1 + haproxy2)
+- hosts: haproxy
+  roles:
+    - haproxy
+  tags:
+    - haproxy
+
+# Rôle réseau sur toutes les VMs
+- hosts: all
+  roles:
+    - network
+  tags:
+    - network
+
+# Role k3s : installe le control plane puis le worker
+- hosts: k3s
+  roles:
+    - k3s
+  tags:
+    - k3s
+
+# Role k3s_app : construit l'image de l'appli et la deploie dans k3s
+- hosts: k3s
+  roles:
+    - k3s_app
+  tags:
+    - k3s-app
+
+# Role tls : CA du projet, certificat du site, HTTPS dans Traefik
+- hosts: k3s_master
+  roles:
+    - tls
+  tags:
+    - tls
+
+# Role node_exporter sur toutes les VMs : publie leur etat pour Prometheus
+- hosts: all
+  roles:
+    - node_exporter
+  tags:
+    - node-exporter
+
+# Role monitoring : Prometheus et Grafana dans k3s
+- hosts: k3s_master
+  roles:
+    - monitoring
+  tags:
+    - monitoring
+    
+# Rôle galera sur le groupe "db"
+- hosts: db
+  roles:
+    - galera
+  tags:
+    - galera
+
+
+# Role backup : sauvegarde horaire de la base (timer), metriques RPO/RTO, test de restauration
+- hosts: db
+  roles:
+    - backup
+  tags:
+    - backup
+
+# Copie des sauvegardes hors de la VM mysql, vers le PC (C:\besbes\sauvegardes)
+- hosts: db
+  tasks:
+    - name: Rapatrier les sauvegardes
+      import_role:
+        name: backup
+        tasks_from: pull
+  tags:
+    - backup

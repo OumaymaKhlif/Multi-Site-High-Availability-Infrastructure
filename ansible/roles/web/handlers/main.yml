@@ -1,0 +1,5 @@
+# Redémarre Nginx pour appliquer la nouvelle config
+- name: Redémarrer Nginx
+  service:
+    name: nginx
+    state: restarted

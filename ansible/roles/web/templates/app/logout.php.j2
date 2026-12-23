@@ -1,0 +1,9 @@
+<?php
+// Charge la session
+require 'config.php';
+
+// Détruit la session (déconnexion)
+session_destroy();
+
+// Retour à la page de connexion
+header('Location: login.php');

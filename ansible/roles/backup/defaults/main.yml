@@ -1,0 +1,14 @@
+# Dossier des sauvegardes sur la VM mysql (proprietaire : utilisateur Linux backup, 0700)
+backup_dir: /var/backups/mysql
+# Frequence (format OnCalendar de systemd) : hourly = a chaque heure pile => RPO = 1 heure
+backup_interval: hourly
+# RPO vise en secondes (sert au seuil rouge du tableau Grafana : RPO + 5 min)
+backup_rpo_seconds: 3600
+# Rotation sur la VM : les 24 dernieres + une par jour sur 7 jours
+backup_keep_hourly: 24
+backup_keep_daily: 7
+# Fichier lu par node-exporter (collecteur textfile du paquet Debian)
+backup_metrics_dir: /var/lib/prometheus/node-exporter
+# Copie hors de la VM : dossier du PC et duree de conservation
+backup_local_dir: "{{ playbook_dir }}/../sauvegardes"
+backup_local_keep_days: 14

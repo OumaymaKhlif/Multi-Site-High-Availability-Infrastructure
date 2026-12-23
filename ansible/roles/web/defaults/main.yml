@@ -1,0 +1,2 @@
+# Liste des pages PHP à déployer
+web_pages: [login.php, logout.php, index.php, edit.php, delete.php]

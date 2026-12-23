@@ -1,0 +1,50 @@
+# Copie des sauvegardes hors de la VM mysql, vers le PC (C:\besbes\sauvegardes).
+# Sur le site C il n'y a pas de VM ansible : la copie est faite a chaque lancement de --tags backup.
+
+- name: Lister les sauvegardes de la VM
+  find:
+    paths: "{{ backup_dir }}"
+    patterns: "{{ db_name }}-*.sql.gz*"
+  register: remote_backups
+
+- name: Creer le dossier sur le PC
+  file:
+    path: "{{ backup_local_dir }}"
+    state: directory
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+# fetch ne recopie que les fichiers nouveaux ou modifies
+- name: Recuperer les sauvegardes
+  fetch:
+    src: "{{ item.path }}"
+    dest: "{{ backup_local_dir }}/"
+    flat: true
+  loop: "{{ remote_backups.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+# Les empreintes doivent correspondre : le fichier n'a pas ete abime pendant la copie
+- name: Verifier les empreintes sur le PC
+  # Compare seulement les empreintes (les anciens .sha256 contiennent le chemin de la VM)
+  shell: |
+    for s in {{ db_name }}-*.sql.gz.sha256; do
+      f=${s%.sha256}
+      [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$s")" ] || { echo "ABIME : $f"; exit 1; }
+    done
+  args:
+    executable: /bin/bash
+    chdir: "{{ backup_local_dir }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Supprimer les copies de plus de {{ backup_local_keep_days }} jours
+  shell: find . -maxdepth 1 -name '{{ db_name }}-*.sql.gz*' -mtime +{{ backup_local_keep_days }} -print -delete
+  args:
+    chdir: "{{ backup_local_dir }}"
+  delegate_to: localhost
+  become: false
+  register: local_rotation
+  changed_when: local_rotation.stdout != ""

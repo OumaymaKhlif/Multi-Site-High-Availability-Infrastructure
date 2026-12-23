@@ -1,0 +1,31 @@
+[mysqld]
+# Réplique ligne par ligne (obligatoire pour Galera)
+binlog_format=ROW
+
+# Moteur transactionnel requis par Galera
+# InnoDB est un moteur de stockage utilisé par MySQL et MariaDB pour gérer les données des tables et assurer la synchronisation 
+default_storage_engine=InnoDB
+
+# Évite les conflits d'auto-incrément des clés entre nœuds
+innodb_autoinc_lock_mode=2
+
+# Active la réplication Galera
+wsrep_on=ON
+
+# Bibliothèque Galera
+wsrep_provider=/usr/lib/galera/libgalera_smm.so
+
+# Nom du cluster (identique partout)
+wsrep_cluster_name="{{ galera_cluster_name }}"
+
+# Liste des membres à contacter pour rejoindre le cluster
+wsrep_cluster_address="gcomm://{{ galera_nodes | join(',') }}"
+
+# IP de ce nœud, utilisée pour la réplication
+wsrep_node_address="{{ db_ip }}"
+
+# Nom de ce nœud
+wsrep_node_name="{{ galera_node_name }}"
+
+# Méthode de copie complète des données à l'arrivée d'un nœud
+wsrep_sst_method=rsync

@@ -1,0 +1,72 @@
+# Installe Nginx, PHP-FPM, le pilote MySQL pour PHP et PHP en ligne de commande
+# Le pilote php-mysql permet à PHP de communiquer avec la base de données
+- name: Installer Nginx et PHP
+  apt:
+    name: [nginx, php-fpm, php-mysql, php-cli]
+    state: present
+    update_cache: true
+
+# Envoie la config Nginx (remplace le site par défaut)
+- name: Configurer Nginx
+  template:
+    src: nginx-site.conf.j2
+    dest: /etc/nginx/sites-available/default
+    mode: "0644"
+  notify: Redémarrer Nginx
+
+# Envoie la config de connexion (lisible seulement par root et www-data : contient le mot de passe)
+# Installe le fichier de connexion à la base de données
+# www-data est l'utilisateur système utilisé par Nginx et PHP-FPM pour accéder aux fichiers du site web et exécuter PHP.
+- name: Déployer config.php
+  template:
+    src: app/config.php.j2
+    dest: /var/www/html/config.php
+    owner: root
+    group: www-data
+    mode: "0640"
+
+# Envoie les pages de l'application
+# /var/www/html/ est le répertoire du serveur web où sont stockés les fichiers accessibles via le navigateur.
+- name: Déployer les pages
+  template:
+    src: "app/{{ item }}.j2"
+    dest: "/var/www/html/{{ item }}"
+    owner: root
+    group: www-data
+    mode: "0644"
+  loop: "{{ web_pages }}"
+
+# Copie la feuille de style telle quelle (sans Jinja2) sur le serveur web
+- name: Déployer style.css
+  copy:
+    src: style.css
+    dest: /var/www/html/style.css
+    owner: root
+    group: www-data
+    mode: "0644"
+
+# Supprime la page par défaut de Nginx
+- name: Supprimer index.html
+  file:
+    path: /var/www/html/index.nginx-debian.html
+    state: absent
+
+# Envoie le script de création de l'admin (root seul)
+- name: Copier setup_admin.php
+  template:
+    src: setup_admin.php.j2
+    dest: /root/setup_admin.php
+    mode: "0600"
+
+# Exécute le script (table admins + compte admin)
+- name: Créer l'admin
+  command: php /root/setup_admin.php
+  changed_when: false
+
+# Démarre Nginx et PHP-FPM au boot
+- name: Démarrer les services
+  service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [nginx, php8.2-fpm]

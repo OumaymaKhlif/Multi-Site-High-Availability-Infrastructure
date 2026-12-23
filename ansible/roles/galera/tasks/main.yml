@@ -1,0 +1,13 @@
+# Installe Galera et rsync (utilisé pour la copie initiale)
+- name: Installer Galera
+  apt:
+    name: [galera-4, rsync]
+    state: present
+    update_cache: true
+
+# Envoie la config Galera (pas de redémarrage auto : l'ordre de démarrage compte)
+- name: Configurer Galera
+  template:
+    src: 60-galera.cnf.j2
+    dest: /etc/mysql/mariadb.conf.d/60-galera.cnf
+    mode: "0644"

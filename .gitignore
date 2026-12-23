@@ -1,0 +1,28 @@
+# Vagrant: VM state and SSH private keys
+.vagrant/
+
+# PKI: private keys and generated files (the public ca.crt is kept)
+*.key
+*.pem
+*.csr
+*.srl
+ansible/pki/*
+!ansible/pki/ca.crt
+
+# Database backups
+sauvegardes/
+*.sql.gz
+*.sql.gz.sha256
+
+# Ansible
+*.retry
+.vault_pass*
+vault_pass*
+
+# Logs, OS and editor files
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
